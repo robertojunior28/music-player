@@ -16,4 +16,6 @@ Antes de distribuir, instale o APK e verifique em aparelhos ou emuladores com ve
 
 Verificação manual realizada em emulador Android 15: instalação, abertura, recusa e concessão de permissão de áudio, indexação de arquivo OGG, reprodução e reprodução em segundo plano. Também foram executados os testes do módulo `core`, a compilação do APK debug e o Android Lint. O Lint passou sem erros, com avisos de dependências e outras recomendações.
 
+Na versão `1.0.1-beta.2`, o posicionamento do cabeçalho e do player e o contraste das barras do sistema foram verificados no emulador Android 15, em temas claro e escuro, com navegação por gestos e por três botões.
+
 Ainda não há testes instrumentados nem execução em aparelho físico. Os testes do módulo `core` não verificam o comportamento do sistema Android; os demais itens desta lista continuam pendentes de validação.

@@ -1,5 +1,6 @@
 package com.zabumbatech.musicplayer.ui
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -13,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +65,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -71,9 +75,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -114,7 +120,17 @@ fun MusicApp(
     onMovePlaylistTrack: (String, String, Int) -> Unit,
     onTogglePlaylistTrack: (String, String) -> Unit,
 ) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColors else lightColors) {
+    val darkTheme = isSystemInDarkTheme()
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? Activity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+    MaterialTheme(colorScheme = if (darkTheme) darkColors else lightColors) {
         var section by remember { mutableIntStateOf(0) }
         var selected by remember { mutableStateOf<String?>(null) }
         var query by remember { mutableStateOf("") }
@@ -136,21 +152,26 @@ fun MusicApp(
 
         Scaffold(
             topBar = {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("ZABUMBA SOM", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Text("Sua biblioteca", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(Modifier.statusBarsPadding()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("ZABUMBA SOM", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("Sua biblioteca", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (section == 5) IconButton(onClick = { creatingPlaylist = true }) { Icon(Icons.Default.Add, "Criar playlist") }
+                            IconButton(onClick = onRefresh, enabled = hasPermission && !loading) { Icon(Icons.Default.Refresh, "Atualizar biblioteca") }
                         }
-                        if (section == 5) IconButton(onClick = { creatingPlaylist = true }) { Icon(Icons.Default.Add, "Criar playlist") }
-                        IconButton(onClick = onRefresh, enabled = hasPermission && !loading) { Icon(Icons.Default.Refresh, "Atualizar biblioteca") }
-                    }
-                    ScrollableTabRow(selectedTabIndex = section, edgePadding = 12.dp) {
-                        sections.forEachIndexed { index, label ->
-                            Tab(selected = section == index, onClick = { section = index; selected = null }, text = { Text(label) })
+                        ScrollableTabRow(selectedTabIndex = section, edgePadding = 12.dp, containerColor = Color.Transparent) {
+                            sections.forEachIndexed { index, label ->
+                                Tab(selected = section == index, onClick = { section = index; selected = null }, text = { Text(label) })
+                            }
                         }
                     }
                 }
@@ -378,8 +399,12 @@ private fun PlayerBar(player: MediaController) {
             confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Fechar") } },
         )
     }
-    Surface(tonalElevation = 4.dp, shadowElevation = 8.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text(current.mediaMetadata.title?.toString() ?: "Música", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(current.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (playbackError != null) {
