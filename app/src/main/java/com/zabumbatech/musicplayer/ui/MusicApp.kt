@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +87,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.zabumbatech.musicplayer.library.Playlist
+import com.zabumbatech.musicplayer.library.LibrarySection
+import com.zabumbatech.musicplayer.library.PlaybackOrigin
 import com.zabumbatech.musicplayer.library.Track
+import com.zabumbatech.musicplayer.library.folderLabels
 import com.zabumbatech.musicplayer.library.formatDuration
+import com.zabumbatech.musicplayer.library.resolve
 import com.zabumbatech.musicplayer.library.search
 import kotlinx.coroutines.delay
 
@@ -107,12 +113,14 @@ fun MusicApp(
     tracks: List<Track>,
     favorites: Set<String>,
     playlists: List<Playlist>,
+    playbackOrigin: PlaybackOrigin?,
     hasPermission: Boolean,
     loading: Boolean,
     error: String?,
     player: MediaController?,
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
+    onPlaybackOrigin: (PlaybackOrigin) -> Unit,
     onFavorite: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
@@ -131,10 +139,38 @@ fun MusicApp(
         }
     }
     MaterialTheme(colorScheme = if (darkTheme) darkColors else lightColors) {
-        var section by remember { mutableIntStateOf(0) }
-        var selected by remember { mutableStateOf<String?>(null) }
-        var query by remember { mutableStateOf("") }
+        var section by rememberSaveable { mutableIntStateOf(0) }
+        var selected by rememberSaveable { mutableStateOf<String?>(null) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var restoreOrigin by rememberSaveable { mutableStateOf(true) }
+        var revealRequest by remember { mutableIntStateOf(0) }
         var creatingPlaylist by remember { mutableStateOf(false) }
+        var currentUri by remember(player) { mutableStateOf(player?.currentMediaItem?.mediaId) }
+        DisposableEffect(player) {
+            val listener = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    currentUri = player.currentMediaItem?.mediaId
+                }
+            }
+            player?.addListener(listener)
+            onDispose { player?.removeListener(listener) }
+        }
+        val currentTrack = tracks.firstOrNull { it.uri == currentUri }
+        val resolvedOrigin = (playbackOrigin ?: PlaybackOrigin(LibrarySection.FOLDERS))
+            .resolve(currentTrack, favorites, playlists.associate { it.id to it.tracks })
+        LaunchedEffect(player, currentUri, resolvedOrigin) {
+            if (restoreOrigin && player != null) {
+                if (currentUri == null) {
+                    restoreOrigin = false
+                } else if (resolvedOrigin != null) {
+                    section = resolvedOrigin.section.ordinal
+                    selected = resolvedOrigin.group
+                    query = ""
+                    revealRequest++
+                    restoreOrigin = false
+                }
+            }
+        }
         BackHandler(enabled = selected != null) { selected = null }
 
         if (creatingPlaylist) {
@@ -170,13 +206,23 @@ fun MusicApp(
                         }
                         ScrollableTabRow(selectedTabIndex = section, edgePadding = 12.dp, containerColor = Color.Transparent) {
                             sections.forEachIndexed { index, label ->
-                                Tab(selected = section == index, onClick = { section = index; selected = null }, text = { Text(label) })
+                                Tab(selected = section == index, onClick = { section = index; selected = null; restoreOrigin = false }, text = { Text(label) })
                             }
                         }
                     }
                 }
             },
-            bottomBar = { if (player != null) PlayerBar(player) },
+            bottomBar = {
+                if (player != null) PlayerBar(player, resolvedOrigin != null) {
+                    resolvedOrigin?.let { origin ->
+                        section = origin.section.ordinal
+                        selected = origin.group
+                        query = ""
+                        revealRequest++
+                        restoreOrigin = false
+                    }
+                }
+            },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 if (!hasPermission) {
@@ -186,7 +232,7 @@ fun MusicApp(
                 } else {
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { query = it; restoreOrigin = false },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         label = { Text("Buscar na biblioteca") },
                         singleLine = true,
@@ -200,7 +246,9 @@ fun MusicApp(
                     } else {
                         LibraryContent(
                             tracks, favorites, playlists, section, selected, query, player,
-                            onSelect = { selected = it }, onFavorite = onFavorite,
+                            currentTrack = currentTrack, playbackOrigin = resolvedOrigin, revealRequest = revealRequest,
+                            onSelect = { selected = it; restoreOrigin = false }, onFavorite = onFavorite,
+                            onPlaybackOrigin = onPlaybackOrigin,
                             onDeletePlaylist = onDeletePlaylist, onRenamePlaylist = onRenamePlaylist,
                             onMovePlaylistTrack = onMovePlaylistTrack, onTogglePlaylistTrack = onTogglePlaylistTrack,
                         )
@@ -215,13 +263,16 @@ fun MusicApp(
 private fun LibraryContent(
     tracks: List<Track>, favorites: Set<String>, playlists: List<Playlist>, section: Int,
     selected: String?, query: String, player: MediaController?, onSelect: (String?) -> Unit,
+    currentTrack: Track?, playbackOrigin: PlaybackOrigin?, revealRequest: Int,
     onFavorite: (String) -> Unit, onDeletePlaylist: (String) -> Unit,
     onRenamePlaylist: (String, String) -> Unit, onMovePlaylistTrack: (String, String, Int) -> Unit,
+    onPlaybackOrigin: (PlaybackOrigin) -> Unit,
     onTogglePlaylistTrack: (String, String) -> Unit,
 ) {
     var renaming by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     val filtered = tracks.search(query)
+    val folderNames = remember(tracks) { folderLabels(tracks.map { it.folder }) }
     val groups = when (section) {
         1 -> filtered.groupBy { it.folder }
         2 -> filtered.groupBy { it.artist }
@@ -254,10 +305,26 @@ private fun LibraryContent(
         5 -> selectedPlaylist?.tracks.orEmpty().mapNotNull { uri -> filtered.find { it.uri == uri } }
         else -> filtered
     }
+    val listState = remember(section, selected) { LazyListState() }
+    LaunchedEffect(revealRequest, listState) {
+        if (revealRequest > 0) {
+            val currentIndex = visible.indexOfFirst { it.uri == currentTrack?.uri }
+            if (currentIndex >= 0) listState.scrollToItem(currentIndex)
+        }
+    }
+    val currentGroup = when (section) {
+        1 -> currentTrack?.folder
+        2 -> currentTrack?.artist
+        3 -> currentTrack?.album
+        else -> null
+    }
     if (selected != null) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
-            Text(selectedPlaylist?.name ?: selected, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            val selectedName = if (section == 1) folderNames[selected]?.let { label ->
+                listOf(label.parent, label.name).filter { it.isNotBlank() }.joinToString(" / ")
+            } ?: selected else selectedPlaylist?.name ?: selected
+            Text(selectedName, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             if (selectedPlaylist != null) {
                 IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Edit, "Renomear playlist") }
                 IconButton(onClick = { confirmingDelete = true }) { Icon(Icons.Default.Delete, "Excluir playlist") }
@@ -268,8 +335,15 @@ private fun LibraryContent(
         section in 1..3 && selected == null -> {
             if (groups.isEmpty()) EmptyState("Nenhum resultado", "Nenhuma música encontrada.") {}
             else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(groups.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.toList(), key = { it.key }) { (name, songs) ->
-                    GroupRow(name, "${songs.size} músicas", section == 1) { onSelect(name) }
+                val sortedGroups = if (section == 1) {
+                    groups.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { folderNames[it.key]?.name ?: it.key })
+                } else {
+                    groups.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.toList()
+                }
+                items(sortedGroups, key = { it.key }) { (name, songs) ->
+                    val folderLabel = if (section == 1) folderNames[name] else null
+                    val detail = listOfNotNull(folderLabel?.parent?.takeIf { it.isNotBlank() }, "${songs.size} músicas").joinToString(" · ")
+                    GroupRow(folderLabel?.name ?: name, detail, section == 1, name == currentGroup) { onSelect(name) }
                 }
             }
         }
@@ -277,15 +351,19 @@ private fun LibraryContent(
             if (playlists.isEmpty()) EmptyState("Nenhuma playlist", "Crie uma playlist para organizar suas músicas.") {}
             else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(playlists, key = { it.id }) { playlist ->
-                    GroupRow(playlist.name, "${playlist.tracks.size} músicas", false) { onSelect(playlist.id) }
+                    val current = playbackOrigin?.section == LibrarySection.PLAYLISTS && playbackOrigin.group == playlist.id
+                    GroupRow(playlist.name, "${playlist.tracks.size} músicas", false, current) { onSelect(playlist.id) }
                 }
             }
         }
         visible.isEmpty() -> EmptyState("Nenhuma música encontrada", "Atualize a biblioteca ou experimente outra busca.") {}
-        else -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
             items(visible, key = { it.uri }) { track ->
-                TrackRow(track, track.uri in favorites, playlists, player != null,
-                    onPlay = { playTracks(player, visible, track) },
+                TrackRow(track, track.uri in favorites, playlists, player != null, track.uri == currentTrack?.uri,
+                    onPlay = {
+                        onPlaybackOrigin(PlaybackOrigin(LibrarySection.entries[section], selected))
+                        playTracks(player, visible, track)
+                    },
                     onFavorite = { onFavorite(track.uri) },
                     onTogglePlaylistTrack = { onTogglePlaylistTrack(it, track.uri) },
                     onMoveUp = selectedPlaylist?.let { { onMovePlaylistTrack(it.id, track.uri, -1) } },
@@ -297,26 +375,27 @@ private fun LibraryContent(
 }
 
 @Composable
-private fun GroupRow(name: String, detail: String, folder: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun GroupRow(name: String, detail: String, folder: Boolean, current: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(if (current) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (folder) Icons.Default.Folder else Icons.Default.Album, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, maxLines = if (folder) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+            Text(if (current) "$detail · Faixa atual" else detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun TrackRow(track: Track, favorite: Boolean, playlists: List<Playlist>, enabled: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onTogglePlaylistTrack: (String) -> Unit, onMoveUp: (() -> Unit)?, onMoveDown: (() -> Unit)?) {
+private fun TrackRow(track: Track, favorite: Boolean, playlists: List<Playlist>, enabled: Boolean, current: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onTogglePlaylistTrack: (String) -> Unit, onMoveUp: (() -> Unit)?, onMoveDown: (() -> Unit)?) {
     var menuOpen by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPlay).padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(if (current) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent).clickable(enabled = enabled, onClick = onPlay).padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(46.dp)) {
             Icon(Icons.Default.MusicNote, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(11.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-            Text("${track.artist} · ${formatDuration(track.durationMs)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val detail = "${track.artist} · ${formatDuration(track.durationMs)}"
+            Text(if (current) "Faixa atual · $detail" else detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (favorite) "Remover dos favoritos" else "Adicionar aos favoritos", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
         androidx.compose.foundation.layout.Box {
@@ -351,7 +430,7 @@ private fun playTracks(player: MediaController?, tracks: List<Track>, selected: 
 }
 
 @Composable
-private fun PlayerBar(player: MediaController) {
+private fun PlayerBar(player: MediaController, canShowOrigin: Boolean, onShowOrigin: () -> Unit) {
     var revision by remember(player) { mutableIntStateOf(0) }
     var position by remember(player) { mutableLongStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
@@ -405,8 +484,13 @@ private fun PlayerBar(player: MediaController) {
         shadowElevation = 8.dp,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Text(current.mediaMetadata.title?.toString() ?: "Música", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(current.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(current.mediaMetadata.title?.toString() ?: "Música", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = onShowOrigin, enabled = canShowOrigin) { Text("Ver origem") }
+            }
             if (playbackError != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Não foi possível reproduzir este arquivo.", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

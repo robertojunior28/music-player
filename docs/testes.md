@@ -18,4 +18,6 @@ Verificação manual realizada em emulador Android 15: instalação, abertura, r
 
 Na versão `1.0.1-beta.2`, o posicionamento do cabeçalho e do player e o contraste das barras do sistema foram verificados no emulador Android 15, em temas claro e escuro, com navegação por gestos e por três botões.
 
+Na versão `1.0.2-beta.3`, foram testadas em emulador Android 15 pastas com nomes finais iguais, o destaque da faixa atual e o retorno à origem por pasta, artista e playlist, inclusive ao reabrir a tela durante a reprodução. As regras para mudança de faixa e remoção de playlists também têm testes no módulo `core`.
+
 Ainda não há testes instrumentados nem execução em aparelho físico. Os testes do módulo `core` não verificam o comportamento do sistema Android; os demais itens desta lista continuam pendentes de validação.

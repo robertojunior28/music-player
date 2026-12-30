@@ -19,6 +19,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.zabumbatech.musicplayer.library.LibraryStore
 import com.zabumbatech.musicplayer.library.MusicLibrary
+import com.zabumbatech.musicplayer.library.PlaybackOrigin
 import com.zabumbatech.musicplayer.library.Playlist
 import com.zabumbatech.musicplayer.library.Track
 import com.zabumbatech.musicplayer.playback.PlaybackService
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private var tracks by mutableStateOf<List<Track>>(emptyList())
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var playlists by mutableStateOf<List<Playlist>>(emptyList())
+    private var playbackOrigin by mutableStateOf<PlaybackOrigin?>(null)
     private var hasPermission by mutableStateOf(false)
     private var loading by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
         }
         favorites = store.favorites()
         playlists = store.playlists()
+        playbackOrigin = store.playbackOrigin()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync().also { future ->
             future.addListener({
@@ -70,12 +73,17 @@ class MainActivity : ComponentActivity() {
                 tracks = tracks,
                 favorites = favorites,
                 playlists = playlists,
+                playbackOrigin = playbackOrigin,
                 hasPermission = hasPermission,
                 loading = loading,
                 error = error,
                 player = controller,
                 onRequestPermission = { permissionRequest.launch(audioPermission) },
                 onRefresh = ::refreshLibrary,
+                onPlaybackOrigin = { origin ->
+                    playbackOrigin = origin
+                    store.savePlaybackOrigin(origin)
+                },
                 onFavorite = { uri ->
                     favorites = if (uri in favorites) favorites - uri else favorites + uri
                     store.saveFavorites(favorites)

@@ -4,7 +4,7 @@ Reprodutor Android de arquivos de áudio do próprio aparelho, com navegação p
 
 ## Baixar no celular
 
-[Baixar APK de teste](https://github.com/robertojunior28/music-player/releases/download/v1.0.1-beta.2/zabumba-som-debug.apk) ou consultar todas as [versões disponíveis](https://github.com/robertojunior28/music-player/releases). Abra o arquivo baixado no celular para instalá-lo; consulte o [guia de instalação](docs/apk.md) para mais detalhes.
+[Baixar APK de teste](https://github.com/robertojunior28/music-player/releases/download/v1.0.2-beta.3/zabumba-som-debug.apk) ou consultar todas as [versões disponíveis](https://github.com/robertojunior28/music-player/releases). Abra o arquivo baixado no celular para instalá-lo; consulte o [guia de instalação](docs/apk.md) para mais detalhes.
 
 O APK é uma versão de teste, não uma versão final assinada para distribuição. Atualizações geradas em compilações diferentes podem exigir desinstalar a versão anterior, apagando favoritos e playlists locais; os arquivos de música não são apagados.
 
@@ -12,6 +12,7 @@ O APK é uma versão de teste, não uma versão final assinada para distribuiç�
 
 - Biblioteca local com busca por título, artista, álbum e pasta.
 - Navegação por músicas, pastas identificadas pelo Android, artistas e álbuns.
+- Destaque da faixa atual e botão para voltar à pasta, artista, álbum ou playlist de origem.
 - Favoritos e playlists locais, incluindo renomeação e organização de faixas.
 - Reprodução em segundo plano com Media3, controles de mídia, fila editável, reprodução aleatória e repetição.
 - Tema claro ou escuro conforme o sistema.

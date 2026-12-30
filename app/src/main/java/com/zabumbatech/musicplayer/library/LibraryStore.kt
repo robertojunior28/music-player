@@ -10,6 +10,17 @@ data class Playlist(val id: String, val name: String, val tracks: List<String>)
 class LibraryStore(context: Context) {
     private val preferences = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
+    fun playbackOrigin(): PlaybackOrigin? {
+        val sectionName = preferences.getString("playback_origin_section", null) ?: return null
+        val section = LibrarySection.entries.firstOrNull { it.name == sectionName } ?: return null
+        return PlaybackOrigin(section, preferences.getString("playback_origin_group", null))
+    }
+
+    fun savePlaybackOrigin(origin: PlaybackOrigin) {
+        preferences.edit().putString("playback_origin_section", origin.section.name)
+            .putString("playback_origin_group", origin.group).apply()
+    }
+
     fun favorites(): Set<String> = preferences.getStringSet("favorites", emptySet())?.toSet().orEmpty()
 
     fun saveFavorites(favorites: Set<String>) {
